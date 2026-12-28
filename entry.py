@@ -150,6 +150,60 @@ class Solver:
                              key=lambda i: math.dist(self.nodes[i], (cx, cy)))[:2]
             for i in nearest: self.add_edge(hub, i)
 
+
+    def length(self):
+        return sum(math.dist(self.nodes[a], self.nodes[b]) for a, b in self.edges)
+
+    def local_search(self, weight=60, rounds=25):
+        banned = set()
+        for _ in range(rounds):
+            base_len = self.length(); base_edges = set(self.edges); base_cnt = self.cnt.copy()
+            # candidate edges: node pairs <=14km not present, rank by uncovered gain per km
+            cand = []
+            n = len(self.nodes)
+            uncovered_w = np.where(self.cnt == 0, self.w, 0.0)
+            for a in range(n):
+                for b in range(a + 1, n):
+                    e = (a, b)
+                    if e in self.edges or e in banned: continue
+                    d = math.dist(self.nodes[a], self.nodes[b])
+                    if d > 14 or d < 0.5: continue
+                    cand.append((d, e))
+            cand.sort()
+            improved = False
+            for d, e in cand[:60]:
+                # quick gain estimate only for shortlist by length; add and reprune
+                self.edges = set(base_edges); self.cnt = base_cnt.copy()
+                self.add_edge(e[0], e[1])
+                self.prune(weight)
+                if self.length() < base_len - 0.5 and self.people_share() >= PEOPLE_FLOOR - 0.002:
+                    det, cut = self.detour_cut(self.edges)
+                    if det <= DETOUR_CAP and cut <= CUT_CAP:
+                        improved = True; break
+                banned.add(e)
+            if not improved:
+                self.edges = base_edges; self.cnt = base_cnt
+                break
+
+
+    def cleanup(self):
+        # keep only component containing peak 0; recompute coverage counts
+        adj={}
+        for a,b in self.edges:
+            adj.setdefault(a,[]).append(b); adj.setdefault(b,[]).append(a)
+        seen={0}; stack=[0]
+        while stack:
+            u=stack.pop()
+            for v in adj.get(u,[]):
+                if v not in seen: seen.add(v); stack.append(v)
+        self.edges={e for e in self.edges if e[0] in seen and e[1] in seen}
+        self.cnt=np.zeros(len(self.X),dtype=int)
+        for e in self.edges:
+            if e not in self.cover:
+                self.cover[e]=seg_cover(self.X,self.nodes[e[0]],self.nodes[e[1]])
+            self.cnt+=self.cover[e].astype(int)
+        return seen
+
     def build_variant(self, k, weight):
         P = self.nodes[:self.npeak]
         for i in range(self.npeak):
@@ -160,9 +214,10 @@ class Solver:
             best = min((math.dist(P[i], P[j]), i, j) for i in innet
                        for j in range(self.npeak) if j not in innet)
             self.add_edge(best[1], best[2]); innet.add(best[2])
-        self.add_coverage_branches(); self.prune(weight)
-        if self.people_share() < PEOPLE_FLOOR:
-            self.add_coverage_branches(); self.prune(weight)
+        self.add_coverage_branches(); self.prune(weight); self.local_search(weight); self.cleanup()
+        for _ in range(3):
+            if self.people_share() >= PEOPLE_FLOOR: break
+            self.add_coverage_branches(); self.prune(weight); self.cleanup()
         used = sorted({x for e in self.edges for x in e} | set(range(self.npeak)))
         remap = {o: i for i, o in enumerate(used)}
         net = {"nodes": [list(self.nodes[i]) for i in used],
@@ -176,7 +231,7 @@ class Solver:
     def solve(self):
         people = self.X.tolist(); peaks = [list(p) for p in self.nodes[:self.npeak]]
         results = []
-        for k, weight in [(3, 20), (3, 60), (3, 150), (4, 60), (2, 60)]:
+        for k, weight in [(3,60),(2,60),(3,20)]:
             sub = Solver(people, peaks)
             net, length, ok = sub.build_variant(k, weight)
             results.append((0 if ok else 1, length, net))

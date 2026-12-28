@@ -1,0 +1,6 @@
+84.4
+Recipe: k-nearest-neighbour graph over the peaks plus coverage hubs at the densest uncovered population clusters, then greedy pruning of track that costs the most length per person served under population-adaptive floors/caps for people-near, detour and cut-off share; several deterministic variants run and the shortest valid network wins.
+The change that saved the most track: starting sparse (k=3) instead of a full triangulation, so pruning never had to fight a dense mesh.
+Where it will fail: cities whose real railway is unusually short or tree-like for their population (Warsaw-like), where our safety margins cost more track than the real network has.
+Repo: https://github.com/anabrous1/beat-the-slime-mould-entry/tree/3b6776b85fb0591c687e52df29721915c099a825
+Note: score.json/preview.png produced with an independent reimplementation of the kit metrics; the kit scorer itself was not executed on this machine.
